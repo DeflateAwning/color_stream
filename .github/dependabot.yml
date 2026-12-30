@@ -5,3 +5,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  # Keeps the development tools in uv.lock up to date.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
