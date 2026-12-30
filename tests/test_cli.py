@@ -24,10 +24,14 @@ posix_only = pytest.mark.skipif(
 )
 
 
-def run(*args: str) -> subprocess.CompletedProcess[bytes]:
-    """Run color_stream with the given arguments."""
+def run(*args: str, stdin: bytes = b"") -> subprocess.CompletedProcess[bytes]:
+    """Run color_stream with the given arguments and input."""
     return subprocess.run(
-        [*COLOR_STREAM, *args], capture_output=True, check=False, timeout=30
+        [*COLOR_STREAM, *args],
+        input=stdin,
+        capture_output=True,
+        check=False,
+        timeout=30,
     )
 
 
@@ -80,6 +84,39 @@ def test_non_unicode_passthrough(tmp_path: Path) -> None:
     code = "import os; os.write(1, bytes(range(128, 256)))"
     result = run(python_command(tmp_path, code))
     assert strip_colors(result.stdout) == bytes(range(128, 256))
+
+
+def test_stdin_is_passed_through(tmp_path: Path) -> None:
+    """The command can read all of color_stream's stdin, until EOF."""
+    code = (
+        "import shutil, sys\n"
+        "shutil.copyfileobj(sys.stdin.buffer, sys.stdout.buffer)\n"
+    )
+    stdin = bytes(range(256)) * 10_000
+    result = run(python_command(tmp_path, code), stdin=stdin)
+    assert strip_colors(result.stdout) == stdin
+
+
+@posix_only
+def test_interactive_stdin() -> None:
+    """The command sees the terminal, and can prompt for input."""
+    import pty  # noqa: PLC0415 (unavailable on Windows)
+
+    terminal, stdin = pty.openpty()
+    try:
+        with subprocess.Popen(
+            [*COLOR_STREAM, "test -t 0 && echo ready; read x; echo got $x"],
+            stdin=stdin,
+            stdout=subprocess.PIPE,
+        ) as process:
+            assert process.stdout is not None
+            assert strip_colors(process.stdout.readline()) == b"ready\n"
+            os.write(terminal, b"hello\n")
+            output, _ = process.communicate(timeout=10)
+        assert strip_colors(output) == b"got hello\n"
+    finally:
+        os.close(terminal)
+        os.close(stdin)
 
 
 def test_exit_code() -> None:

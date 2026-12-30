@@ -74,7 +74,7 @@ def run_command_with_colored_streams(
         shell=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        # TODO: stdin
+        stdin=None,  # Inherit, so the command reads our stdin directly.
     )
 
     def signal_handler(sig_num: int, _frame: Any) -> None:  # noqa: ANN401

@@ -24,13 +24,15 @@ color_stream python demo_1.py
 # Test it with "ls" (success, and error with file that doesn't exist):
 color_stream ls file_that_exists.txt file_that_does_not_exist.txt
 
+# Pipe input to the command (interactive input works too):
+echo hello | color_stream cat
+
 # Print out the total bytes count statistics:
 color_stream --stat python demo_1.py
 ```
 
 ## Limitations
 
-- [ ] reading from stdin is untested, and likely doesn't work
 - [ ] throughput speed is currently not benchmarked
 - [ ] switching colors is not currently supported
 
