@@ -4,13 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "color_stream"
-
-# Reminder: version is also in __init__.py.
-version = "0.3.1"
+dynamic = ["version"] # Set in src/color_stream/__init__.py.
 description = "A tool to run another shell command, and color the stdout/stderr streams green/red"
 authors = [{ name = "DeflateAwning" }]
 license = "Unlicense"
 readme = "README.md"
+requires-python = ">=3.9"
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: The Unlicense (Unlicense)",
@@ -31,6 +30,9 @@ pypi = "https://pypi.org/project/color-stream/"
 
 [project.scripts]
 color_stream = "color_stream.core:main"
+
+[tool.hatch.version]
+path = "src/color_stream/__init__.py"
 
 [tool.ruff.lint]
 select = ["ALL"]
