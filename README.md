@@ -42,3 +42,13 @@ uv run --extra dev ruff check .
 uv run --extra dev ruff format .
 uv run --extra dev pyright
 ```
+
+### Releasing
+
+1. Bump `__version__` in `src/color_stream/__init__.py`, and commit it.
+2. Tag that commit with the same version, and push the tag:
+   `git tag v1.2.3 && git push origin v1.2.3`
+
+The `Release` workflow then runs CI, checks that the tag matches the version,
+and publishes to PyPI using
+[trusted publishing](https://docs.pypi.org/trusted-publishers/).
