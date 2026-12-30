@@ -13,6 +13,8 @@ This tool highlights the two streams, in real time.
 
 ```bash
 pip install color_stream
+## OR ##
+uv tool install color_stream
 
 color_stream '<another command here>'
 ## OR ##
