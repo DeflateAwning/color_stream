@@ -5,7 +5,9 @@ import os
 import signal
 import subprocess
 import sys
-from typing import Any, Literal
+import threading
+from dataclasses import dataclass
+from typing import IO, Any, NoReturn
 
 from . import __version__
 
@@ -14,28 +16,59 @@ RED = "\033[91m"
 GREEN = "\033[92m"
 RESET = "\033[0m"
 
-MAX_READ_SIZE_BYTES: int = 1024 * 1024
+READ_SIZE_BYTES: int = 64 * 1024
 
 
-def _write_to_stream(
-    message: bytes, stream: Literal["stdout", "stderr"]
+@dataclass
+class _StreamStats:
+    """Totals for one stream."""
+
+    total_bytes: int = 0
+    activations: int = 0
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of `data`, as `os.write` may only write part of it."""
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view) :]
+
+
+def _forward_stream(
+    source: IO[bytes],
+    dest_fd: int,
+    color: str,
+    write_lock: threading.Lock,
+    stats: _StreamStats,
 ) -> None:
-    if stream == "stdout":
-        stream_id = sys.stdout
-    elif stream == "stderr":
-        stream_id = sys.stderr
-    else:
-        msg = f"Invalid stream: {stream}"
-        raise ValueError(msg)
+    """Copy `source` to `dest_fd` until end-of-file, coloring each chunk."""
+    # Closing `source` on exit means that, if our own output is closed early
+    # (e.g., piped to `head`), the command gets a broken pipe and can't hang.
+    with source, contextlib.suppress(BrokenPipeError):
+        while chunk := os.read(source.fileno(), READ_SIZE_BYTES):
+            stats.total_bytes += len(chunk)
+            stats.activations += 1
+            with write_lock:
+                _write_all(dest_fd, color.encode() + chunk + RESET.encode())
 
-    os.write(stream_id.fileno(), message)
-    stream_id.flush()
+
+def _print_stats(stdout: _StreamStats, stderr: _StreamStats) -> None:
+    lines = ["==== color_stream statistics (approx.) ===="]
+    for name, stats in (("stdout", stdout), ("stderr", stderr)):
+        lines += [
+            f"Total {name} bytes: {stats.total_bytes:,}",
+            f"Total {name} activations: {stats.activations:,}",
+        ]
+    print("\n".join(lines), file=sys.stderr)
 
 
 def run_command_with_colored_streams(
     command: str, *, enable_byte_count_log_at_end: bool
-) -> None:
-    """Run the given command, coloring the streams."""
+) -> NoReturn:
+    """Run the given command, coloring the streams.
+
+    Exits with the command's exit code, or 128 + N if signal N killed it.
+    """
     process = subprocess.Popen(  # noqa: S602
         command,
         shell=True,
@@ -44,91 +77,55 @@ def run_command_with_colored_streams(
         # TODO: stdin
     )
 
-    os.set_blocking(process.stdout.fileno(), False)
-    os.set_blocking(process.stderr.fileno(), False)
-
     def signal_handler(sig_num: int, _frame: Any) -> None:  # noqa: ANN401
         """Pass signals received by the parent process to the child process.
 
         Exits the parent process with the appropriate signal code.
 
         """
-        os.kill(process.pid, sig_num)
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(process.pid, sig_num)
         sys.exit(128 + sig_num)
 
     signals_to_pass = [signal.SIGINT, signal.SIGTERM]
 
-    # SIGHUP doesn't exist on Windows. Skip it it's unavailable.
+    # SIGHUP doesn't exist on Windows. Skip it if it's unavailable.
     with contextlib.suppress(AttributeError):
         signals_to_pass.append(signal.SIGHUP)
 
     for sig in signals_to_pass:
         signal.signal(sig, signal_handler)
 
-    total_stdout_bytes = 0
-    total_stdout_activations = 0
-    total_stderr_bytes = 0
-    total_stderr_activations = 0
+    write_lock = threading.Lock()
+    stdout_stats = _StreamStats()
+    stderr_stats = _StreamStats()
 
-    while True:
-        bytes_since_checking_other_stream = 0
-        while (stdout_content := process.stdout.read()) and (
-            bytes_since_checking_other_stream < MAX_READ_SIZE_BYTES
-        ):
-            _write_to_stream(
-                GREEN.encode() + stdout_content + RESET.encode(),
-                "stdout",
-            )
-            len_stdout_content = len(stdout_content)
-            bytes_since_checking_other_stream += len_stdout_content
-            total_stdout_bytes += len_stdout_content
-        if bytes_since_checking_other_stream:
-            total_stdout_activations += 1
+    # Daemon threads, so that the signal handler can exit immediately.
+    threads = [
+        threading.Thread(
+            target=_forward_stream,
+            args=(source, dest.fileno(), color, write_lock, stats),
+            daemon=True,
+        )
+        for source, dest, color, stats in (
+            (process.stdout, sys.stdout, GREEN, stdout_stats),
+            (process.stderr, sys.stderr, RED, stderr_stats),
+        )
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        # Use a timeout, as an indefinite join blocks Ctrl+C on Windows.
+        while thread.is_alive():
+            thread.join(timeout=0.1)
 
-        bytes_since_checking_other_stream = 0
-        while (stderr_content := process.stderr.read()) and (
-            bytes_since_checking_other_stream < MAX_READ_SIZE_BYTES
-        ):
-            _write_to_stream(
-                RED.encode() + stderr_content + RESET.encode(),
-                "stderr",
-            )
-            len_stderr_content = len(stderr_content)
-            bytes_since_checking_other_stream += len_stderr_content
-            total_stderr_bytes += len_stderr_content
-        if bytes_since_checking_other_stream:
-            total_stderr_activations += 1
+    return_code = process.wait()
 
-        if (return_code := process.poll()) is not None:
-            if enable_byte_count_log_at_end:
-                print(
-                    "==== color_stream statistics (approx.) ====",
-                    file=sys.stderr,
-                )
-                print(
-                    f"Total stdout bytes: {total_stdout_bytes:,}",
-                    file=sys.stderr,
-                )
-                print(
-                    (
-                        "Total stdout activations: "
-                        f"{total_stdout_activations:,}"
-                    ),
-                    file=sys.stderr,
-                )
-                print(
-                    f"Total stderr bytes: {total_stderr_bytes:,}",
-                    file=sys.stderr,
-                )
-                print(
-                    (
-                        "Total stderr activations: "
-                        f"{total_stderr_activations:,}"
-                    ),
-                    file=sys.stderr,
-                )
+    if enable_byte_count_log_at_end:
+        _print_stats(stdout_stats, stderr_stats)
 
-            sys.exit(return_code)
+    # Popen reports "killed by signal N" as -N. Use the shell convention.
+    sys.exit(128 - return_code if return_code < 0 else return_code)
 
 
 def main() -> None:

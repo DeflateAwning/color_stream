@@ -20,6 +20,7 @@ classifiers = [
 dev = [
     "ruff",
     "pyright",
+    "pytest",
 ]
 
 [project.urls]
@@ -34,6 +35,9 @@ color_stream = "color_stream.core:main"
 [tool.hatch.version]
 path = "src/color_stream/__init__.py"
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
@@ -41,6 +45,13 @@ ignore = [
     "T201", # allow print statements
     "PLR2004",
     "CPY001", # no per-file copyright notices
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = [
+    "INP001", # tests aren't a package
+    "S101", # allow asserts
+    "S603", # allow running subprocesses
 ]
 
 [tool.ruff]
