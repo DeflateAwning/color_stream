@@ -33,3 +33,12 @@ color_stream --stat python demo_1.py
 - [ ] reading from stdin is untested, and likely doesn't work
 - [ ] throughput speed is currently not benchmarked
 - [ ] switching colors is not currently supported
+
+## Development
+
+```bash
+uv run --extra dev pytest
+uv run --extra dev ruff check .
+uv run --extra dev ruff format .
+uv run --extra dev pyright
+```
