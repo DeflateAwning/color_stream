@@ -101,6 +101,14 @@ def test_version() -> None:
     assert result.stdout.decode().strip() == f"color_stream {__version__}"
 
 
+@pytest.mark.parametrize("args", [(), ("--stat",)])
+def test_missing_command(args: tuple[str, ...]) -> None:
+    """Usage is shown if there's no command to run."""
+    result = run(*args)
+    assert result.stdout.startswith(b"Usage:")
+    assert result.returncode == 1
+
+
 @posix_only
 def test_exit_code_when_command_is_killed() -> None:
     """A command killed by a signal gives 128 + the signal number."""

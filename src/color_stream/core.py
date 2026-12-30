@@ -151,6 +151,10 @@ def main() -> None:
         enable_byte_count_log_at_end = False
         command_parts = sys.argv[1:]
 
+    if not command_parts:
+        print(usage_str)
+        sys.exit(1)
+
     # Join the command arguments.
     command = " ".join(command_parts)
     run_command_with_colored_streams(
