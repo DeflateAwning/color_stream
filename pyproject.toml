@@ -38,6 +38,7 @@ ignore = [
     "TD002", "TD003", "FIX002", "COM812",
     "T201", # allow print statements
     "PLR2004",
+    "CPY001", # no per-file copyright notices
 ]
 
 [tool.ruff]

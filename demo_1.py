@@ -55,7 +55,9 @@ def main_1() -> None:
         stream="stdout",
     )
     for i in range(5):
-        f = random.choice(["stdout", "stderr"])  # noqa: S311
+        f: Literal["stdout", "stderr"] = random.choice(  # noqa: S311
+            ["stdout", "stderr"]
+        )
         print_to_stream(f"Counting {i} onto {f}...", stream=f, end=" ")
         time.sleep(0.5)
 
